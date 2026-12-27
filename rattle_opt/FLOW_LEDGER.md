@@ -1,7 +1,7 @@
 # Flow Ledger — `akb825/Cuttlefish`
 
 ## Session Log
-- Cloned `akb825/Cuttlefish` (`master` @ `5fe6c36`) into `/home/offlineartisan/code/rattle-scratchpad/Cuttlefish`.
+- Cloned `akb825/Cuttlefish` (`master` @ `5fe6c36`) into `<repo>`.
 - Verified Apache-2.0 root + per-file headers, no AI bans, no CLA/DCO, 0 open PRs.
 - Initialized `lib/FreeImage` and `lib/glm` submodules; built unmodified Release baseline (`build-base/output/libcuttlefish.a`, 554/554 targets, GCC 16.2.1, `-O3 -DNDEBUG -Wall -Werror -Wconversion -Wno-sign-conversion -fno-strict-aliasing`).
 - Reused `@rattle_dsp_proofs//dsp_core` (`GridIndex`, `BitPack`, `Lanes`, `Canon`, `SimdLanes`) in `rattle_opt/` (`#![targets("x86_64-linux")]`, `#![total]`, `proved = True`, 0 axioms, 0 `unsafe` blocks).

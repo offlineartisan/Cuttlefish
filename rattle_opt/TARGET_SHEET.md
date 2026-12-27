@@ -1,7 +1,7 @@
 # Target Sheet — `akb825/Cuttlefish`
 
 - **Repository:** `akb825/Cuttlefish` (`master`, commit `5fe6c36`)
-- **Local checkout:** `/home/offlineartisan/code/rattle-scratchpad/Cuttlefish`
+- **Local checkout:** `<repo>`
 - **Root license:** `Apache-2.0` (`LICENSE.txt`)
 - **Target file licenses:** `Apache-2.0` (`lib/src/StandardConverter.h`, `lib/src/StandardConverter.cpp`, `lib/src/Converter.h`, `lib/src/Converter.cpp`, `lib/src/Shared.h`, `lib/src/HalfFloat.h`)
 - **AI / contribution policy:** None found (`CONTRIBUTING*`, `AGENTS.md`, `CLAUDE.md`, `.github/PULL_REQUEST_TEMPLATE*` absent; no AI restrictions in `README.md`, `lib/README.md`, or `doc/`).
