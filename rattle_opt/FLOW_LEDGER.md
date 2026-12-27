@@ -24,6 +24,24 @@
   - `RATTLE_BENCH 1023x1025 RGBA8  base=17.3083ms opt=3.8207ms (4.53x)`
 - **Golden verification (`verify_bench_base verify`):** 468/468 cases matched `rattle_opt/harness/golden_digests.txt` with 0 diffs.
 - **Baseline `-fstack-usage` (`StandardConverter.cpp`):** 80 bytes per converter `process()` (96 bytes for `E5B9G9R9UFloatConverter`).
+- **Native C++ backport (`perf/row-major-standard-converters` @ `e1199a6`):**
+  - Added `StandardConverter::forEachBatchRow<PixelType>` and inline exact ties-away-from-zero helpers `roundUNorm`, `roundSNorm` (branchless `(frac >= 0.5f) - (frac <= -0.5f)`), and `roundClampedUInt`.
+  - Updated all 18 converters in `StandardConverter.cpp` and all 5 generic converters + `HalfConverter::processHardware` in `StandardConverter.h`. Net -152 lines (`287 insertions, 439 deletions`).
+  - Stack frames: 80 bytes per fixed-format `process()` (112 bytes `E5B9G9R9UFloatConverter`, 144 bytes `B10R11R11UFloatConverter`). `.text`: 15,312 -> 18,105 bytes (+2,793 bytes; `.o` file size 73,968 -> 73,800 bytes).
+  - Golden output parity: 468/468 cases matched unmodified upstream FNV-1a64 digests (`0` diffs).
+  - Rounding edge test: `ROUND_EDGE_TEST_OK checked=5828153 diffs=0` (`-ffp-contract=off`).
+  - ASan + UBSan + LeakSanitizer: `ASAN_UBSAN_OK_468` (0 errors, 0 leaks).
+  - Native planted-bug checks: `col = 0 -> col = 1` caught (`468` diff lines); `>= 0.5f -> > 0.5f` caught (`440` diff lines).
+  - Interleaved pinned CPU-0 benchmark (5 pairs x 5 rounds = 25 samples/arm, GCC 16.2.1, `-O3 -DNDEBUG`, load ~11):
+    - `R5G6B5_UNorm` 1024x1024: 47.22ms -> 20.22ms (2.34x median, 3.02x min); 1023x1025: 67.06ms -> 27.93ms (2.40x median, 3.24x min)
+    - `B5G6R5_UNorm` 1024x1024: 54.74ms -> 19.19ms (2.85x); 1023x1025: 52.39ms -> 30.50ms (1.72x)
+    - `R8G8B8A8_SNorm` 1024x1024: 57.54ms -> 28.36ms (2.03x); 1023x1025: 77.66ms -> 23.35ms (3.33x)
+    - `A2R10G10B10_UNorm` 1024x1024: 92.86ms -> 38.39ms (2.42x); 1023x1025: 89.64ms -> 42.24ms (2.12x)
+    - `R16G16B16A16_Float` 1024x1024: 9.49ms -> 6.14ms (1.54x); 1023x1025: 11.39ms -> 4.30ms (2.65x)
+    - `B10G11R11_UFloat` 1024x1024: 18.13ms -> 11.45ms (1.58x); 1023x1025: 52.02ms -> 7.69ms (6.77x)
+    - `R32G32B32A32_Float` (bandwidth-bound): 1.02x (1024x1024), 0.87x median / 1.31x min (1023x1025)
+    - `E5B9G9R9_UFloat` (GLM-bound): 1.05x (1024x1024), 1.81x (1023x1025)
+  - `untificate lint --as PR_BODY.md --json`: `passed=true`, `next_step="stop"`, `total_per100w=0.36`, 0 banned/marketing/em-dash/semicolon.
 
 ## Verification Checklist
 - [x] Baseline `libcuttlefish.a` build + golden digests + pinned CPU-0 baseline benchmark
@@ -31,9 +49,9 @@
 - [x] `dup_scan.py` reports 0 `dsp_core` duplicates
 - [x] Rattle planted-bug check (fails on corrupted kernel, passes restored)
 - [x] `libcuttlefish_rattle.so` built + `objdump -d` checked + FFI parity harness
-- [ ] Clean native C++ backport on `perf/row-major-standard-converters`
-- [ ] Parity + edge sizes + ASan/UBSan + `-fstack-usage` + native planted-bug checks
-- [ ] Pinned CPU-0 (`taskset -c 0`) interleaved multi-arm benchmark (>=20 rounds)
-- [ ] `untificate lint --as PR_BODY.md --json` -> `next_step == "stop"`
+- [x] Clean native C++ backport on `perf/row-major-standard-converters`
+- [x] Parity + edge sizes + ASan/UBSan + `-fstack-usage` + native planted-bug checks
+- [x] Pinned CPU-0 (`taskset -c 0`) interleaved multi-arm benchmark (>=20 rounds)
+- [x] `untificate lint --as PR_BODY.md --json` -> `next_step == "stop"`
 - [ ] `stage_and_post_pr.py --push-rattle-opt --open-upstream`
 - [ ] Mandatory cleanup: `bazel clean --expunge && bazel shutdown` + remove native `build*` dirs
