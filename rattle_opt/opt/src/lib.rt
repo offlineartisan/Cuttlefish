@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved `#![total]` optimized row-major kernels (`cuttlefish_opt`) for
+//! `akb825/Cuttlefish` `StandardConverter.cpp` / `StandardConverter.h`:
+//! - Replaces per-pixel integer `/` and `%` by `width` with a single start
+//!   row/col division followed by a nested row-chunk loop (`count = min(remaining, width - col)`).
+//! - Proved to satisfy the EXACT same contracts as `cuttlefish_base`.
+
+use cuttlefish_base::{quant_unorm8, r5g6b5_pixel};
+
+ghost { from native.List use get_or };
+
+#[inline(never)]
+pub fn r5g6b5_batch_opt(
+    src: &[f32],
+    dst: &mut [u16],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size ≤ length dst.old)
+    }
+    ensures len { length dst.new ≡ length dst.old }
+    ensures pixels {
+        (i : ℕ) → i < batch_size → batch_idx * batch_size + i < width * height
+        → get_or dst.new i 0 ≡ specs.r5g6b5_at_idx src.now width (batch_idx * batch_size + i)
+    }
+{
+    let start = batch_idx * batch_size;
+    let mut row = start / width;
+    let mut col = start % width;
+    let mut remaining = batch_size;
+    let mut out_off: usize = 0;
+    'rows: while remaining > 0 && row < height {
+        let avail = width - col;
+        let count = if remaining < avail { remaining } else { avail };
+        let row_base = row * width + col;
+        let mut i: usize = 0;
+        'cols: while i < count {
+            let pbase = (row_base + i) * 4;
+            dst[out_off + i] = r5g6b5_pixel(src[pbase], src[pbase + 1], src[pbase + 2]);
+            i += 1;
+        }
+        out_off += count;
+        remaining -= count;
+        col = 0;
+        row += 1;
+    }
+}
+
+#[inline(never)]
+pub fn rgba_unorm8_batch_opt(
+    src: &[f32],
+    dst: &mut [u8],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size * 4 ≤ length dst.old)
+    }
+    ensures len { length dst.new ≡ length dst.old }
+    ensures pixels {
+        (i c : ℕ) → i < batch_size → c < 4 → batch_idx * batch_size + i < width * height
+        → get_or dst.new (i * 4 + c) 0
+            ≡ specs.unorm8_at_idx src.now width (batch_idx * batch_size + i) c
+    }
+{
+    let start = batch_idx * batch_size;
+    let mut row = start / width;
+    let mut col = start % width;
+    let mut remaining = batch_size;
+    let mut out_off: usize = 0;
+    'rows: while remaining > 0 && row < height {
+        let avail = width - col;
+        let count = if remaining < avail { remaining } else { avail };
+        let row_base = row * width + col;
+        let mut i: usize = 0;
+        'cols: while i < count {
+            let pbase = (row_base + i) * 4;
+            let obase = (out_off + i) * 4;
+            dst[obase] = quant_unorm8(src[pbase]);
+            dst[obase + 1] = quant_unorm8(src[pbase + 1]);
+            dst[obase + 2] = quant_unorm8(src[pbase + 2]);
+            dst[obase + 3] = quant_unorm8(src[pbase + 3]);
+            i += 1;
+        }
+        out_off += count;
+        remaining -= count;
+        col = 0;
+        row += 1;
+    }
+}
+
+#[test]
+fn test_opt_matches_base_edges() {
+    let src: [f32; 36] = [
+        0.0, 0.5, 1.0, 0.25,
+        -0.5, 0.007936508, 1.5, 0.0,
+        0.49999997, 0.50000006, 0.75, 1.0,
+        0.1, 0.2, 0.3, 0.4,
+        0.5, 0.6, 0.7, 0.8,
+        0.9, 1.0, 0.0, 0.5,
+        0.2, 0.4, 0.6, 0.8,
+        1.0, 0.0, 0.5, 0.25,
+        0.33, 0.66, 0.99, 0.11,
+    ];
+    let mut dst_base = [0u16; 32];
+    let mut dst_opt = [0u16; 32];
+    cuttlefish_base::r5g6b5_batch_base(&src, &mut dst_base, 3, 3, 0, 16);
+    r5g6b5_batch_opt(&src, &mut dst_opt, 3, 3, 0, 16);
+    assert!(dst_base[0] == dst_opt[0]);
+    assert!(dst_base[1] == dst_opt[1]);
+    assert!(dst_base[2] == dst_opt[2]);
+    assert!(dst_base[3] == dst_opt[3]);
+    assert!(dst_base[5] == dst_opt[5]);
+    assert!(dst_base[8] == dst_opt[8]);
+}
+
+#[test]
+fn test_opt_rgba_unorm8_matches_base() {
+    let src: [f32; 16] = [
+        0.0, 0.0, 0.0, 1.0,
+        1.0, 1.0, 1.0, 1.0,
+        -0.5, 0.5, 1.5, 0.5,
+        0.5, 0.25, 0.75, 0.0,
+    ];
+    let mut u_base = [0u8; 32];
+    let mut u_opt = [0u8; 32];
+    cuttlefish_base::rgba_unorm8_batch_base(&src, &mut u_base, 2, 2, 0, 8);
+    rgba_unorm8_batch_opt(&src, &mut u_opt, 2, 2, 0, 8);
+    assert!(u_base[0] == u_opt[0]);
+    assert!(u_base[4] == u_opt[4]);
+    assert!(u_base[8] == u_opt[8]);
+}

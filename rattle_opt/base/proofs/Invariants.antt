@@ -1,0 +1,37 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.cuttlefish_base.crate.given use r5g6b5_batch_base-given, rgba_unorm8_batch_base-given
+from Rattle.cuttlefish_base.specs use r5g6b5_at_idx, unorm8_at_idx
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub r5g6b5_batch_base {𝓁} : r5g6b5_batch_base-given {𝓁, _}
+r5g6b5_batch_base = record {
+    batch = λ now.
+        (now.i ≤ now.batch_size)
+        × (now.start ≡ now.batch_idx * now.batch_size)
+        × (now.start + now.i ≤ now.width * now.height)
+        × (now.row < now.height)
+        × (now.row_off ≡ now.row * now.width)
+        × (length now.dst.old ≡ length now.args.dst.old)
+        × ((j : ℕ) → j < now.i
+            → get_or now.dst.old j 0 ≡ r5g6b5_at_idx now.src.now now.width (now.start + j));
+    batch-measure = λ now. now.batch_size - now.i;
+}
+
+abbrev pub rgba_unorm8_batch_base {𝓁} : rgba_unorm8_batch_base-given {𝓁, _}
+rgba_unorm8_batch_base = record {
+    batch = λ now.
+        (now.i ≤ now.batch_size)
+        × (now.start ≡ now.batch_idx * now.batch_size)
+        × (now.start + now.i ≤ now.width * now.height)
+        × (now.row < now.height)
+        × (now.row_off ≡ now.row * now.width)
+        × (length now.dst.old ≡ length now.args.dst.old)
+        × ((j c : ℕ) → j < now.i → c < 4
+            → get_or now.dst.old (j * 4 + c) 0 ≡ unorm8_at_idx now.src.now now.width (now.start + j) c);
+    batch-measure = λ now. now.batch_size - now.i;
+}

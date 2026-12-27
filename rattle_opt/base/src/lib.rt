@@ -1,0 +1,201 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+#![total]
+
+//! Proved `#![total]` baseline kernels (`cuttlefish_base`) mirroring
+//! `akb825/Cuttlefish` `StandardConverter.cpp` / `StandardConverter.h`:
+//! - Per-pixel integer division and modulo by `width` inside the batch loop.
+//! - Exact IEEE-754 binary32 clamp `[0, 1]`, scale, `round` (`ties_away`), mask, and bit-pack.
+
+use core::simd::prelude::*;
+use dsp_core::mul32;
+
+ghost { from Rattle.core.specs.Numbers.Int.Conversions use float_as_unsigned };
+ghost { from RattleIeee.Float use canonicalize };
+ghost { from native.List use get_or };
+
+const ZERO: f32 = 0.0_f32;
+const ONE: f32 = 1.0_f32;
+const C31: f32 = 31.0_f32;
+const C63: f32 = 63.0_f32;
+const C255: f32 = 255.0_f32;
+
+#[inline(always)]
+pub fn f32_to_u16(x: f32) -> u16
+    ensures { result ≡ float_as_unsigned 16 x }
+{
+    f32x2::from_array([x, 0.0_f32]).cast::<u16>().to_array()[0]
+}
+
+#[inline(always)]
+pub fn f32_to_u8(x: f32) -> u8
+    ensures { result ≡ float_as_unsigned 8 x }
+{
+    f32x2::from_array([x, 0.0_f32]).cast::<u8>().to_array()[0]
+}
+
+#[inline(always)]
+pub fn clamp01(v: f32) -> f32
+    ensures { result ≡ specs.clamp01_f32 v }
+{
+    if v < ZERO {
+        ZERO
+    } else if v > ONE {
+        ONE
+    } else {
+        v
+    }
+}
+
+#[inline(always)]
+pub fn quant_unorm_u16(v: f32, scale: f32, mask: u16) -> u16
+    ensures { result ≡ specs.quant_unorm_spec 16 scale mask v }
+{
+    let c = clamp01(v);
+    let s = mul32(c, scale);
+    let r = s.round();
+    f32_to_u16(r) & mask
+}
+
+#[inline(always)]
+pub fn quant_unorm8(v: f32) -> u8
+    ensures { result ≡ specs.quant_unorm_spec 8 specs.c255_f32 255 v }
+{
+    let c = clamp01(v);
+    let s = mul32(c, C255);
+    let r = s.round();
+    f32_to_u8(r) & 0xFF_u8
+}
+
+#[inline(always)]
+pub fn r5g6b5_pixel(rf: f32, gf: f32, bf: f32) -> u16
+    ensures { result ≡ specs.r5g6b5_pixel_spec rf gf bf }
+{
+    let r = quant_unorm_u16(rf, C31, 0x1F_u16);
+    let g = quant_unorm_u16(gf, C63, 0x3F_u16);
+    let b = quant_unorm_u16(bf, C31, 0x1F_u16);
+    b | (g << 5) | (r << 11)
+}
+
+#[inline(always)]
+pub fn b5g6r5_pixel(rf: f32, gf: f32, bf: f32) -> u16
+    ensures { result ≡ specs.b5g6r5_pixel_spec rf gf bf }
+{
+    let r = quant_unorm_u16(rf, C31, 0x1F_u16);
+    let g = quant_unorm_u16(gf, C63, 0x3F_u16);
+    let b = quant_unorm_u16(bf, C31, 0x1F_u16);
+    r | (g << 5) | (b << 11)
+}
+
+#[inline(never)]
+pub fn r5g6b5_batch_base(
+    src: &[f32],
+    dst: &mut [u16],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size ≤ length dst.old)
+    }
+    ensures len { length dst.new ≡ length dst.old }
+    ensures pixels {
+        (i : ℕ) → i < batch_size → batch_idx * batch_size + i < width * height
+        → get_or dst.new i 0 ≡ specs.r5g6b5_at_idx src.now width (batch_idx * batch_size + i)
+    }
+{
+    let start = batch_idx * batch_size;
+    let mut row = start / width;
+    let mut row_off = row * width;
+    let mut i: usize = 0;
+    'batch: while i < batch_size {
+        let p = start + i;
+        let cur_row = p / width;
+        if cur_row != row {
+            if cur_row >= height {
+                break;
+            }
+            row = cur_row;
+            row_off = row * width;
+        }
+        let col = p % width;
+        let pbase = (row_off + col) * 4;
+        dst[i] = r5g6b5_pixel(src[pbase], src[pbase + 1], src[pbase + 2]);
+        i += 1;
+    }
+}
+
+#[inline(never)]
+pub fn rgba_unorm8_batch_base(
+    src: &[f32],
+    dst: &mut [u8],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size * 4 ≤ length dst.old)
+    }
+    ensures len { length dst.new ≡ length dst.old }
+    ensures pixels {
+        (i c : ℕ) → i < batch_size → c < 4 → batch_idx * batch_size + i < width * height
+        → get_or dst.new (i * 4 + c) 0
+            ≡ specs.unorm8_at_idx src.now width (batch_idx * batch_size + i) c
+    }
+{
+    let start = batch_idx * batch_size;
+    let mut row = start / width;
+    let mut row_off = row * width;
+    let mut i: usize = 0;
+    'batch: while i < batch_size {
+        let p = start + i;
+        let cur_row = p / width;
+        if cur_row != row {
+            if cur_row >= height {
+                break;
+            }
+            row = cur_row;
+            row_off = row * width;
+        }
+        let col = p % width;
+        let pbase = (row_off + col) * 4;
+        let obase = i * 4;
+        dst[obase] = quant_unorm8(src[pbase]);
+        dst[obase + 1] = quant_unorm8(src[pbase + 1]);
+        dst[obase + 2] = quant_unorm8(src[pbase + 2]);
+        dst[obase + 3] = quant_unorm8(src[pbase + 3]);
+        i += 1;
+    }
+}
+
+#[test]
+fn test_base_smoke() {
+    let src: [f32; 16] = [
+        0.0, 0.0, 0.0, 1.0,
+        1.0, 1.0, 1.0, 1.0,
+        -0.5, 0.5, 1.5, 0.5,
+        0.5, 0.25, 0.75, 0.0,
+    ];
+    let mut dst16 = [0u16; 8];
+    r5g6b5_batch_base(&src, &mut dst16, 2, 2, 0, 8);
+    assert!(dst16[0] == 0);
+    assert!(dst16[1] == 0xFFFF);
+    let mut dst8 = [0u8; 32];
+    rgba_unorm8_batch_base(&src, &mut dst8, 2, 2, 0, 8);
+    assert!(dst8[0] == 0);
+    assert!(dst8[4] == 255);
+    assert!(dst8[8] == 0);
+    assert!(dst8[10] == 255);
+}

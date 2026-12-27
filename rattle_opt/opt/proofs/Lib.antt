@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.dsp_core.specs.Lemmas.Canon use canon, float_as_unsigned-canon, to_whole-canon
+from Rattle.dsp_core.specs.Lemmas.GridIndex use idx2d_lt
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use elem_lane_f32
+from native.Bits use bit_and-two-pow-sub-one
+from native.List use elements, get_elem?-eq-get_or, lengths
+
+pub ruleset default_tactic =
+    ( auto, with_elements, with_lists, canon, elements, lengths, elem_lane_f32
+    , get_elem?-eq-get_or, bit_and-two-pow-sub-one
+    , to_whole-canon, float_as_unsigned-canon )

@@ -1,0 +1,83 @@
+-- SPDX-License-Identifier: Apache-2.0
+-- Exact specifications for Cuttlefish StandardConverter batch indexing and
+-- R5G6B5 / RGBA8 UNorm packing kernels.
+-- Reuses `@rattle_dsp_proofs//dsp_core` (`GridIndex`, `BitPack`, `Lanes`).
+
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌
+from Rattle.core.specs.Numbers.Int.Conversions use float_as_unsigned
+from Rattle.dsp_core.specs.BitPack use to565_spec
+from Rattle.dsp_core.specs.GridIndex use box3d_out_idx, box3d_src_idx
+from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, zero32
+from RattleIeee.Arithmetic use mul, ties_away, to_whole
+from RattleIeee.Bits use of_bits
+from RattleIeee.Compare use lt
+from RattleIeee.Float use Float, binary32
+from native.List use get_or
+from std.Bool use cond
+from std.List use List
+
+pub from Rattle.dsp_core.specs.BitPack use to565_spec
+pub from Rattle.dsp_core.specs.GridIndex use box3d_out_idx, box3d_src_idx
+pub from Rattle.dsp_core.specs.Lanes use clane_f32, lane_f32, zero32
+
+-- Exact IEEE-754 binary32 constants matching Cuttlefish StandardConverter.cpp / .h
+abbrev pub one32 : Float
+one32 = of_bits binary32 0x3f800000 -- 1.0f
+
+abbrev pub c31_f32 : Float
+c31_f32 = of_bits binary32 0x41f80000 -- 31.0f (0x1F)
+
+abbrev pub c63_f32 : Float
+c63_f32 = of_bits binary32 0x427c0000 -- 63.0f (0x3F)
+
+abbrev pub c255_f32 : Float
+c255_f32 = of_bits binary32 0x437f0000 -- 255.0f (0xFF)
+
+-- Mirrors Shared.h:30 clamp(v, 0.0f, 1.0f)
+abbrev pub clamp01_f32 : Float → Float
+clamp01_f32 v = cond (lt v zero32) zero32 (cond (lt one32 v) one32 v)
+
+-- Quantize a single float channel via clamp [0,1], multiply by scale, round ties-away,
+-- convert to unsigned width w, and mask.
+abbrev pub quant_unorm_spec : ℕ → Float → ℕ → Float → ℕ
+quant_unorm_spec w scale mask v =
+    bit_and (float_as_unsigned w (to_whole ties_away binary32 (mul binary32 (clamp01_f32 v) scale))) mask
+
+-- R5G6B5 packing via dsp_core.specs.BitPack.to565_spec:
+-- For r < 32, g < 64, b < 32, to565_spec (r*8) (g*4) (b*8) = r*2048 + g*32 + b.
+abbrev pub pack_r5g6b5_spec : ℕ → ℕ → ℕ → ℕ
+pack_r5g6b5_spec r g b = to565_spec (r * 8) (g * 4) (b * 8)
+
+abbrev pub r5g6b5_pixel_spec : Float → Float → Float → ℕ
+r5g6b5_pixel_spec rf gf bf =
+    let r = quant_unorm_spec 16 c31_f32 31 rf in
+    let g = quant_unorm_spec 16 c63_f32 63 gf in
+    let b = quant_unorm_spec 16 c31_f32 31 bf in
+    bit_or (bit_or b (g * 32)) (r * 2048)
+
+abbrev pub b5g6r5_pixel_spec : Float → Float → Float → ℕ
+b5g6r5_pixel_spec rf gf bf =
+    let r = quant_unorm_spec 16 c31_f32 31 rf in
+    let g = quant_unorm_spec 16 c63_f32 63 gf in
+    let b = quant_unorm_spec 16 c31_f32 31 bf in
+    bit_or (bit_or r (g * 32)) (b * 2048)
+
+-- Row-major RGBA float32 pixel offset: (row * width + col) * 4 + chan
+abbrev pub rgba_off : ℕ → ℕ → ℕ → ℕ → ℕ
+rgba_off width row col c = (row * width + col) * 4 + c
+
+-- Specification of the i-th output pixel in a batch starting at `start = batch_idx * batch_size`.
+abbrev pub r5g6b5_at_idx : List Float → ℕ → ℕ → ℕ
+r5g6b5_at_idx src width p =
+    let row = p / width in
+    let col = p % width in
+    let base = (row * width + col) * 4 in
+    r5g6b5_pixel_spec (lane_f32 src base) (lane_f32 src (base + 1)) (lane_f32 src (base + 2))
+
+-- Specification of the c-th output byte of pixel p for UNormConverter<uint8_t, 4>.
+abbrev pub unorm8_at_idx : List Float → ℕ → ℕ → ℕ → ℕ
+unorm8_at_idx src width p c =
+    let row = p / width in
+    let col = p % width in
+    let base = (row * width + col) * 4 + c in
+    quant_unorm_spec 8 c255_f32 255 (lane_f32 src base)

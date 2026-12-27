@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.cuttlefish_opt.crate.given use r5g6b5_batch_opt-given, rgba_unorm8_batch_opt-given
+from Rattle.cuttlefish_opt.specs use r5g6b5_at_idx, unorm8_at_idx
+from native.List use get_or, length
+from std.Path use ◌≡◌
+
+abbrev pub r5g6b5_batch_opt {𝓁} : r5g6b5_batch_opt-given {𝓁, _}
+r5g6b5_batch_opt = record {
+    rows = λ now.
+        (now.start ≡ now.batch_idx * now.batch_size)
+        × (now.out_off + now.remaining ≡ now.batch_size)
+        × ((0 < now.remaining) → (now.row ≤ now.height))
+        × ((0 < now.remaining) → (now.col < now.width))
+        × ((0 < now.remaining) → (now.row * now.width + now.col ≡ now.start + now.out_off))
+        × ((0 < now.remaining) → (0 < now.out_off) → (now.col ≡ 0))
+        × (length now.dst.old ≡ length now.args.dst.old)
+        × ((j : ℕ) → j < now.out_off
+            → get_or now.dst.old j 0 ≡ r5g6b5_at_idx now.src.now now.width (now.start + j));
+    rows-measure = λ now. now.remaining;
+    cols = λ now.
+        (now.i ≤ now.count)
+        × (now.row_base ≡ now.row * now.width + now.col)
+        × (now.col + now.count ≤ now.width)
+        × (now.out_off + now.count ≤ now.batch_size)
+        × (length now.dst.old ≡ length now.args.dst.old)
+        × ((j : ℕ) → j < now.out_off + now.i
+            → get_or now.dst.old j 0 ≡ r5g6b5_at_idx now.src.now now.width (now.start + j));
+    cols-measure = λ now. now.count - now.i;
+}
+
+abbrev pub rgba_unorm8_batch_opt {𝓁} : rgba_unorm8_batch_opt-given {𝓁, _}
+rgba_unorm8_batch_opt = record {
+    rows = λ now.
+        (now.start ≡ now.batch_idx * now.batch_size)
+        × (now.out_off + now.remaining ≡ now.batch_size)
+        × ((0 < now.remaining) → (now.row ≤ now.height))
+        × ((0 < now.remaining) → (now.col < now.width))
+        × ((0 < now.remaining) → (now.row * now.width + now.col ≡ now.start + now.out_off))
+        × ((0 < now.remaining) → (0 < now.out_off) → (now.col ≡ 0))
+        × (length now.dst.old ≡ length now.args.dst.old)
+        × ((j c : ℕ) → j < now.out_off → c < 4
+            → get_or now.dst.old (j * 4 + c) 0 ≡ unorm8_at_idx now.src.now now.width (now.start + j) c);
+    rows-measure = λ now. now.remaining;
+    cols = λ now.
+        (now.i ≤ now.count)
+        × (now.row_base ≡ now.row * now.width + now.col)
+        × (now.col + now.count ≤ now.width)
+        × (now.out_off + now.count ≤ now.batch_size)
+        × (length now.dst.old ≡ length now.args.dst.old)
+        × ((j c : ℕ) → j < now.out_off + now.i → c < 4
+            → get_or now.dst.old (j * 4 + c) 0 ≡ unorm8_at_idx now.src.now now.width (now.start + j) c);
+    cols-measure = λ now. now.count - now.i;
+}

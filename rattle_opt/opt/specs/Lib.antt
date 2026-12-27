@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: Apache-2.0
+pub from Rattle.cuttlefish_base.specs use
+    b5g6r5_pixel_spec, c255_f32, c31_f32, c63_f32, clamp01_f32, lane_f32, one32,
+    pack_r5g6b5_spec, quant_unorm_spec, r5g6b5_at_idx, r5g6b5_pixel_spec, rgba_off,
+    to565_spec, unorm8_at_idx, zero32

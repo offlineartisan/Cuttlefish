@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use bit_and, bit_or, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from Rattle.core.specs.Numbers.Int.Conversions use float_as_unsigned
+from Rattle.cuttlefish_base.specs use pack_r5g6b5_spec, r5g6b5_at_idx, to565_spec, unorm8_at_idx
+from Rattle.dsp_core.specs.Lemmas.Canon use canon, float_as_unsigned-canon, to_whole-canon
+from Rattle.dsp_core.specs.Lemmas.GridIndex use idx2d_lt
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use elem_lane_f32
+from native.Bits use bit_and-two-pow-sub-one, bit_or_comm, mul-two-pow-bit_or
+from native.List use elements, get_elem?-eq-get_or, get_or, lengths
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic =
+    ( auto, with_elements, with_lists, canon, elements, lengths, elem_lane_f32
+    , get_elem?-eq-get_or, bit_and-two-pow-sub-one
+    , to_whole-canon, float_as_unsigned-canon )
+
+-- Connects shifted R5G6B5 bit-packing to dsp_core.specs.BitPack.to565_spec.
+pub r5g6b5_pack_eq_to565 :
+    (r g b : ℕ) → r < 32 → g < 64 → b < 32
+    → bit_or (bit_or b (g * 32)) (r * 2048) ≡ pack_r5g6b5_spec r g b
+r5g6b5_pack_eq_to565 r g b hr hg hb =
+    let h_disj1 : bit_or b (g * 32) ≡ g * 32 + b =
+        bit_or_comm b (g * 32) ∙ mul-two-pow-bit_or 5 g b hb in
+    let h_disj2 : bit_or (g * 32 + b) (r * 2048) ≡ r * 2048 + (g * 32 + b) =
+        bit_or_comm (g * 32 + b) (r * 2048) ∙ mul-two-pow-bit_or 11 r (g * 32 + b) omega in
+    let s1 : (r * 8) / 8 ≡ r = omega in
+    let s2 : (g * 4) / 4 ≡ g = omega in
+    let s3 : (b * 8) / 8 ≡ b = omega in
+    grind only (h_disj1, h_disj2, s1, s2, s3)

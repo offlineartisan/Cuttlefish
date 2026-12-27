@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge exporting paired proved `base` and `opt` kernels from
+//! `cuttlefish_base` and `cuttlefish_opt` into `libcuttlefish_rattle.so`.
+
+use cuttlefish_base::{r5g6b5_batch_base, rgba_unorm8_batch_base};
+use cuttlefish_opt::{r5g6b5_batch_opt, rgba_unorm8_batch_opt};
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cuttlefish_rattle_r5g6b5_batch_base(
+    src: &[f32],
+    dst: &mut [u16],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size ≤ length dst.old)
+    }
+{
+    r5g6b5_batch_base(src, dst, width, height, batch_idx, batch_size);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cuttlefish_rattle_r5g6b5_batch_opt(
+    src: &[f32],
+    dst: &mut [u16],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size ≤ length dst.old)
+    }
+{
+    r5g6b5_batch_opt(src, dst, width, height, batch_idx, batch_size);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cuttlefish_rattle_rgba_unorm8_batch_base(
+    src: &[f32],
+    dst: &mut [u8],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size * 4 ≤ length dst.old)
+    }
+{
+    rgba_unorm8_batch_base(src, dst, width, height, batch_idx, batch_size);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn cuttlefish_rattle_rgba_unorm8_batch_opt(
+    src: &[f32],
+    dst: &mut [u8],
+    width: usize,
+    height: usize,
+    batch_idx: usize,
+    batch_size: usize,
+)
+    requires {
+        (1 ≤ width) × (width ≤ 16384)
+        × (1 ≤ height) × (height ≤ 16384)
+        × (batch_size ≤ 1024)
+        × (batch_idx * batch_size < width * height)
+        × (width * height * 4 ≤ length src.now)
+        × (batch_size * 4 ≤ length dst.old)
+    }
+{
+    rgba_unorm8_batch_opt(src, dst, width, height, batch_idx, batch_size);
+}
